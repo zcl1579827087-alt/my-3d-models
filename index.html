@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Models · 360 Viewer</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0b0f; font-family: 'Inter', system-ui, -apple-system, sans-serif; color: #e8e8ed; }
+  body { display: flex; flex-direction: column; }
+  header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 28px; background: rgba(11,11,15,0.72); backdrop-filter: blur(14px);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    user-select: none;
+  }
+  header h1 { font-size: 17px; font-weight: 500; letter-spacing: -0.2px; }
+  header h1 span { color: #6c6c7a; font-weight: 400; }
+  header nav { display: flex; gap: 10px; align-items: center; }
+  header nav button, label.file-label {
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08);
+    color: #c8c8d0; font-size: 13px; padding: 6px 14px; border-radius: 8px;
+    cursor: pointer; transition: all 0.15s;
+    display: flex; align-items: center; gap: 6px; font-family: inherit;
+  }
+  header nav button:hover, label.file-label:hover { background: rgba(255,255,255,0.10); color: #fff; }
+  header nav button.active { background: rgba(99,102,241,0.18); border-color: rgba(99,102,241,0.35); color: #a5b4fc; }
+  input[type="file"] { display: none; }
+  #viewer { flex: 1; display: block; }
+  #dropOverlay {
+    position: fixed; inset: 0; z-index: 30;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.6); backdrop-filter: blur(6px);
+    opacity: 0; pointer-events: none; transition: opacity 0.25s;
+  }
+  #dropOverlay.show { opacity: 1; pointer-events: all; }
+  #dropOverlay .msg {
+    display: flex; flex-direction: column; align-items: center; gap: 16px;
+    font-size: 18px; color: #b0b0ba;
+  }
+  #dropOverlay .msg svg { width: 48px; height: 48px; stroke: #7c7c8a; fill: none; stroke-width: 1.5; }
+  #hud {
+    position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); z-index: 20;
+    display: flex; gap: 8px; align-items: center;
+    background: rgba(11,11,15,0.65); backdrop-filter: blur(14px);
+    border: 1px solid rgba(255,255,255,0.06); border-radius: 14px;
+    padding: 8px 16px;
+  }
+  #hud button {
+    background: none; border: none; color: #888; cursor: pointer;
+    padding: 6px 8px; border-radius: 8px; transition: all 0.12s;
+    display: flex; align-items: center; gap: 4px; font-size: 13px; font-family: inherit;
+  }
+  #hud button:hover { background: rgba(255,255,255,0.06); color: #ccc; }
+  #hud button.on { color: #a5b4fc; }
+  #hud .sep { width: 1px; height: 20px; background: rgba(255,255,255,0.08); }
+  #toast {
+    position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); z-index: 40;
+    background: rgba(20,20,28,0.88); backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,0.08); border-radius: 10px;
+    padding: 10px 22px; font-size: 13px; color: #c0c0cc;
+    opacity: 0; transition: opacity 0.25s; pointer-events: none;
+    white-space: nowrap;
+  }
+  #toast.show { opacity: 1; }
+  #modelBadge {
+    position: fixed; bottom: 88px; left: 50%; transform: translateX(-50%); z-index: 19;
+    font-size: 12px; color: #6c6c7a; background: rgba(11,11,15,0.5);
+    padding: 4px 14px; border-radius: 20px; backdrop-filter: blur(6px);
+    border: 1px solid rgba(255,255,255,0.04);
+    white-space: nowrap; transition: opacity 0.2s;
+  }
+  #loader {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 16px; background: #0b0b0f; transition: opacity 0.5s;
+  }
+  #loader.hidden { opacity: 0; pointer-events: none; }
+  .spinner { width: 32px; height: 32px; border: 2px solid rgba(255,255,255,0.06); border-top-color: #6366f1; border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loader p { font-size: 14px; color: #6c6c7a; }
+  #progressWrap { width: 200px; height: 3px; background: rgba(255,255,255,0.06); border-radius: 4px; overflow: hidden; }
+  #progressBar { height: 100%; width: 0%; background: #6366f1; border-radius: 4px; transition: width 0.15s; }
+  @media (max-width: 640px) {
+    header { padding: 10px 16px; }
+    header h1 { font-size: 15px; }
+    header nav button, label.file-label { font-size: 12px; padding: 4px 10px; }
+    #hud { padding: 6px 10px; gap: 4px; bottom: 20px; }
+    #hud button { font-size: 11px; padding: 4px 6px; }
+    #modelBadge { bottom: 76px; font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+<div id="loader">
+  <div class="spinner"></div>
+  <p>加载模型…</p>
+  <div id="progressWrap"><div id="progressBar"></div></div>
+</div>
+<div id="toast"></div>
+<div id="modelBadge"></div>
+<header>
+  <h1>My <span>Models</span></h1>
+  <nav>
+    <label class="file-label">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      上传模型
+      <input type="file" id="fileInput" accept=".glb,.gltf,.obj,.stl,.fbx,.3ds,.ply,.dae">
+    </label>
+    <button id="sampleBtn">示例模型</button>
+  </nav>
+</header>
+<div id="dropOverlay">
+  <div class="msg">
+    <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    松开以上传模型文件
+    <span style="font-size:13px;color:#6c6c7a;">GLB / GLTF / OBJ / STL</span>
+  </div>
+</div>
+<div id="viewer"></div>
+<div id="hud">
+  <button id="autoRotateBtn" class="on" title="自动旋转">⟳</button>
+  <div class="sep"></div>
+  <button id="resetBtn" title="重置视角">⊙</button>
+  <button id="wireframeBtn" title="线框模式">◇</button>
+  <div class="sep"></div>
+  <button id="zoomInBtn" title="放大">＋</button>
+  <button id="zoomOutBtn" title="缩小">−</button>
+</div>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+const viewerEl = document.getElementById('viewer');
+const loaderEl = document.getElementById('loader');
+const progressBar = document.getElementById('progressBar');
+const toastEl = document.getElementById('toast');
+const modelBadge = document.getElementById('modelBadge');
+const fileInput = document.getElementById('fileInput');
+const dropOverlay = document.getElementById('dropOverlay');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0b0f);
+const camera = new THREE.PerspectiveCamera(40, viewerEl.clientWidth / viewerEl.clientHeight, 0.1, 100);
+camera.position.set(4, 2.5, 6);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(viewerEl.clientWidth, viewerEl.clientHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+viewerEl.appendChild(renderer.domElement);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 2.8;
+controls.minDistance = 1.5;
+controls.maxDistance = 20;
+controls.target.set(0, 0.4, 0);
+const ambient = new THREE.AmbientLight(0x404060, 0.5);
+scene.add(ambient);
+const hemi = new THREE.HemisphereLight(0x87ceeb, 0x362d59, 0.6);
+scene.add(hemi);
+const keyLight = new THREE.DirectionalLight(0xffeedd, 1.8);
+keyLight.position.set(5, 8, 4);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.width = 1024;
+keyLight.shadow.mapSize.height = 1024;
+scene.add(keyLight);
+const fillLight = new THREE.DirectionalLight(0x4488ff, 0.5);
+fillLight.position.set(-3, 1, -4);
+scene.add(fillLight);
+const rimLight = new THREE.DirectionalLight(0xffffff, 0.4);
+rimLight.position.set(0, -2, 5);
+scene.add(rimLight);
+const groundGeo = new THREE.PlaneGeometry(20, 20);
+const groundMat = new THREE.ShadowMaterial({ opacity: 0.25, color: 0x000000 });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.01;
+ground.receiveShadow = true;
+scene.add(ground);
+let currentModel = null;
+let currentModelName = '';
+function setLoader(loading, pct) {
+  if (loading) {
+    loaderEl.classList.remove('hidden');
+    if (pct !== undefined) progressBar.style.width = Math.min(pct, 100) + '%';
+  } else {
+    loaderEl.classList.add('hidden');
+    progressBar.style.width = '0%';
+  }
+}
+let toastTimer = null;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2800);
+}
+function fitCameraToModel(model) {
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z);
+  const dist = maxDim * 1.8;
+  controls.target.copy(center);
+  camera.position.set(center.x + dist * 0.7, center.y + dist * 0.5, center.z + dist);
+  controls.update();
+}
+function disposeModel() {
+  if (currentModel) {
+    scene.remove(currentModel);
+    currentModel.traverse(child => {
+      if (child.isMesh) {
+        child.geometry.dispose();
+        if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+        else child.material.dispose();
+      }
+    });
+    currentModel = null;
+  }
+}
+function addModelToScene(model, name) {
+  disposeModel();
+  currentModel = model;
+  currentModelName = name || '未知模型';
+  model.traverse(child => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+    }
+  });
+  scene.add(model);
+  fitCameraToModel(model);
+  modelBadge.textContent = currentModelName;
+  setLoader(false);
+  toast('模型加载完成');
+}
+const gltfLoader = new GLTFLoader();
+const objLoader = new OBJLoader();
+const stlLoader = new STLLoader();
+function loadFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  const url = URL.createObjectURL(file);
+  const name = file.name.replace(/\.[^.]+$/, '');
+  setLoader(true, 0);
+  const onProgress = (ev) => {
+    if (ev.total) setLoader(true, (ev.loaded / ev.total) * 90);
+  };
+  const onError = (err) => {
+    setLoader(false);
+    toast('模型加载失败: ' + (err.message || '未知错误'));
+    URL.revokeObjectURL(url);
+  };
+  const onSuccess = (result) => {
+    URL.revokeObjectURL(url);
+    if (ext === 'glb' || ext === 'gltf') {
+      addModelToScene(result.scene || result, name);
+    } else {
+      addModelToScene(result, name);
+    }
+  };
+  if (ext === 'glb' || ext === 'gltf') {
+    gltfLoader.load(url, onSuccess, onProgress, onError);
+  } else if (ext === 'obj') {
+    objLoader.load(url, onSuccess, onProgress, onError);
+  } else if (ext === 'stl') {
+    stlLoader.load(url, (geo) => {
+      const mat = new THREE.MeshStandardMaterial({ metalness: 0.2, roughness: 0.6, color: 0x8888cc });
+      const mesh = new THREE.Mesh(geo, mat);
+      onSuccess(mesh);
+    }, onProgress, onError);
+  } else {
+    setLoader(false);
+    toast('不支持的格式: .' + ext);
+    URL.revokeObjectURL(url);
+  }
+}
+function loadSampleModel() {
+  setLoader(true, 10);
+  setTimeout(() => {
+    const geo = new THREE.TorusKnotGeometry(0.9, 0.35, 180, 24);
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: 0x6366f1,
+      metalness: 0.1,
+      roughness: 0.25,
+      clearcoat: 0.3,
+      clearcoatRoughness: 0.2,
+      envMapIntensity: 1.0,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = 0.6;
+    addModelToScene(mesh, 'Torus Knot (示例)');
+    setLoader(false, 100);
+  }, 80);
+}
+fileInput.addEventListener('change', () => {
+  if (fileInput.files.length) loadFile(fileInput.files[0]);
+  fileInput.value = '';
+});
+document.getElementById('sampleBtn').addEventListener('click', loadSampleModel);
+let dragCounter = 0;
+document.addEventListener('dragenter', (e) => {
+  e.preventDefault();
+  dragCounter++;
+  if (dragCounter === 1) dropOverlay.classList.add('show');
+});
+document.addEventListener('dragleave', (e) => {
+  e.preventDefault();
+  dragCounter--;
+  if (dragCounter <= 0) { dragCounter = 0; dropOverlay.classList.remove('show'); }
+});
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropOverlay.classList.remove('show');
+  dragCounter = 0;
+  const files = e.dataTransfer.files;
+  if (files.length) {
+    const valid = ['.glb', '.gltf', '.obj', '.stl'];
+    const f = files[0];
+    const ext = '.' + f.name.split('.').pop().toLowerCase();
+    if (valid.includes(ext)) loadFile(f);
+    else toast('不支持的格式，请使用 GLB/GLTF/OBJ/STL');
+  }
+});
+const autoRotateBtn = document.getElementById('autoRotateBtn');
+autoRotateBtn.addEventListener('click', () => {
+  controls.autoRotate = !controls.autoRotate;
+  autoRotateBtn.classList.toggle('on');
+});
+document.getElementById('resetBtn').addEventListener('click', () => {
+  if (currentModel) fitCameraToModel(currentModel);
+});
+let wireframe = false;
+document.getElementById('wireframeBtn').addEventListener('click', () => {
+  wireframe = !wireframe;
+  document.getElementById('wireframeBtn').classList.toggle('on', wireframe);
+  if (currentModel) {
+    currentModel.traverse(child => {
+      if (child.isMesh && child.material) {
+        if (Array.isArray(child.material)) child.material.forEach(m => m.wireframe = wireframe);
+        else child.material.wireframe = wireframe;
+      }
+    });
+  }
+});
+document.getElementById('zoomInBtn').addEventListener('click', () => {
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  camera.position.addScaledVector(dir, 0.5);
+  controls.update();
+});
+document.getElementById('zoomOutBtn').addEventListener('click', () => {
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  camera.position.addScaledVector(dir, -0.5);
+  controls.update();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'r' || e.key === 'R') { autoRotateBtn.click(); }
+  if (e.key === 'w' || e.key === 'W') { document.getElementById('wireframeBtn').click(); }
+  if (e.key === ' ') { e.preventDefault(); if (currentModel) fitCameraToModel(currentModel); }
+});
+function resize() {
+  const w = viewerEl.clientWidth;
+  const h = viewerEl.clientHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}
+const ro = new ResizeObserver(resize);
+ro.observe(viewerEl);
+window.addEventListener('resize', resize);
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+loadSampleModel();
+</script>
+</body>
+</html>
